@@ -1,6 +1,6 @@
 import pytest
-from app.engines.secrets import SecretScanner, mask_secret, shannon_entropy
-from app.llm import MockLLMClient
+from devguard.engines.secrets import SecretScanner, mask_secret, shannon_entropy
+from devguard.llm import MockLLMClient
 
 
 def test_shannon_entropy():

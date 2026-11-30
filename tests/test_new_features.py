@@ -2,8 +2,8 @@ import os
 import pytest
 from typer.testing import CliRunner
 
-from cli.main import app as cli_app
-from app.models.domain import Finding
+from devguard.cli import app as cli_app
+from devguard.models.domain import Finding
 
 
 @pytest.fixture
@@ -34,7 +34,7 @@ def test_cli_ask(runner):
 
 def test_cli_ci_analyze(runner):
     """Test 'devguard ci-analyze' parses and classifies a sample CI log."""
-    sample_log = "app/web/samples/test_failure.log"
+    sample_log = "devguard/web/samples/test_failure.log"
     if os.path.exists(sample_log):
         result = runner.invoke(cli_app, ["ci-analyze", sample_log])
         assert result.exit_code == 0

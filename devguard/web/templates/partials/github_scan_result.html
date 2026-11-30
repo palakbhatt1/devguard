@@ -1,0 +1,23 @@
+<div style="display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap;margin-bottom:0.3rem;">
+    <strong style="font-size:0.9rem;">{{ title }}</strong>
+    {% if findings %}
+    <span class="dg-badge dg-badge-warn">{{ findings | length }} secret{{ '' if findings | length == 1 else 's' }}</span>
+    {% else %}
+    <span class="dg-badge dg-badge-ok">clean</span>
+    {% endif %}
+</div>
+{% if comment_status %}<div class="dg-notice" style="border-color:#22c55e66;background:#22c55e1f;color:#4ade80;">{{ comment_status }}</div>{% endif %}
+{% if findings %}
+<table class="dg-table">
+    <thead><tr><th>Rule</th><th>Location</th><th>Masked value</th></tr></thead>
+    <tbody>
+    {% for f in findings[:100] %}
+        <tr><td>{{ f.rule_name }}</td><td>{{ f.file_path }}:{{ f.line_number }}</td><td><code>{{ f.masked_value }}</code></td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% if findings | length > 100 %}<p class="dg-hint">Showing 100 of {{ findings | length }}.</p>{% endif %}
+<p class="dg-hint">Rotate real credentials first, then remove them. False positive? Add <code>devguard:ignore</code> to the line or a pattern to <code>.devguardignore</code>.</p>
+{% else %}
+<p class="dg-hint">No secrets found.</p>
+{% endif %}

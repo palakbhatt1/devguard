@@ -1,6 +1,6 @@
 import pytest
-from app.engines.errors import ErrorExplainer, parse_python_traceback
-from app.llm import MockLLMClient
+from devguard.engines.errors import ErrorExplainer, parse_python_traceback
+from devguard.llm import MockLLMClient
 
 
 def test_parse_python_traceback():

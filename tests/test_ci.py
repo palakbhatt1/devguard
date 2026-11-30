@@ -1,6 +1,6 @@
 import pytest
-from app.engines.ci import CIFailureAnalyzer, classify_ci_failure_rules, clean_ci_log
-from app.llm import MockLLMClient
+from devguard.engines.ci import CIFailureAnalyzer, classify_ci_failure_rules, clean_ci_log
+from devguard.llm import MockLLMClient
 
 
 def test_clean_ci_log():

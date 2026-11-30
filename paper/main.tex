@@ -1,0 +1,398 @@
+\documentclass[12pt,onecolumn,draftclsnofoot]{IEEEtran}
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{times,graphicx,amsmath,booktabs,cite,url}
+\usepackage[ruled,linesnumbered]{algorithm2e}
+\usepackage{array}
+\setkeys{Gin}{draft=false}
+\graphicspath{{figures/}}
+\begin{document}
+\title{DevGuard: A Privacy-Preserving Secret Scanner and CI Failure Analyzer for Developer Workflows}
+\author{Group XX: Name1 (Roll No.), Name2 (Roll No.), Name3 (Roll No.), Naveen Singh/Kiran Khatter\\
+School of Engineering \& Technology, BML Munjal University}
+\maketitle
+
+\begin{abstract}
+Developers routinely commit credentials to repositories and paste raw continuous-integration (CI) logs into AI assistants, yet existing secret scanners trade precision for recall and none controls what reaches a language model. We present DevGuard, an installable Python tool that combines provider-specific rules, Shannon-entropy filtering and placeholder allowlisting for secret detection, a redaction guard that masks credentials before any text leaves the machine, and a failing-step classifier for GitHub Actions logs. It integrates with git hooks, pull-request comments and user-supplied API keys. We evaluate it offline, without any language model, on five seeded synthetic benchmarks (10,500 code lines containing 413 secrets and 1,251 hard negatives) and 280 synthetic CI logs. DevGuard reaches an F1 score of 86.5\% $\pm$ 1.8 against 60.0\% $\pm$ 3.2 for regex-only matching, 54.2\% $\pm$ 7.2 for entropy-only detection and 51.9\% $\pm$ 2.0 for detect-secrets, and it scans 50,000 lines in 0.20 s, roughly eighteen times faster than detect-secrets. Classifying only the failing step raises CI category accuracy from 14.3\% to 86.4\% $\pm$ 1.6, prompt size falls by 67.0\% $\pm$ 1.1, and the share of embedded secrets that reach the prompt drops from 100\% to 0\%. An ablation shows that the generic-assignment rule lowers F1 (92.8\% without it), and weak human-chosen passwords are never detected. Because the data are synthetic and the language-model path is not evaluated, these results bound rather than predict field performance.
+\end{abstract}
+
+\begin{IEEEkeywords}
+CI failure analysis, DevSecOps, entropy filtering, GitHub integration, log redaction, secret detection
+\end{IEEEkeywords}
+
+\noindent\textbf{Overleaf Project Link:} \url{https://www.overleaf.com/project/REPLACE-WITH-YOUR-PROJECT-ID}
+
+\section{Introduction}
+Modern software is built, tested and deployed by automated pipelines that hold powerful credentials: cloud keys, package-registry tokens and database passwords. Continuous integration is widely adopted by popular open-source projects \cite{hilton2016}, and each pipeline run produces logs that developers read, share and, increasingly, paste into AI assistants. At the same time, AI coding assistants are entering everyday workflows, and a controlled study found that users with an assistant wrote less secure code while believing it was more secure \cite{perry2023}. Protecting credentials and controlling what leaves the developer's machine are therefore pressing, practical concerns.
+
+The specific difficulty is twofold. First, hard-coded secrets keep reaching public repositories at scale: a longitudinal study observed more than 100,000 affected repositories and thousands of new unique secrets every day \cite{meli2019}. Second, when a build breaks, developers must find the failing step in long logs that consist mostly of successful setup output \cite{beller2017,vassallo2019}. Sending such logs to a hosted language model speeds up diagnosis but may disclose any credential echoed in them, and language models can memorize and regurgitate sensitive text \cite{carlini2021}.
+
+Existing approaches leave a gap. Tools such as Gitleaks and detect-secrets rely on patterns and entropy \cite{gitleaks,detectsecrets}, and a comparison of nine tools on a labelled benchmark found wide differences in the precision of their reports \cite{basak2023compare}. Learned filters reduce false positives but need labelled training data \cite{saha2020}, and recent work applies language models directly to credential detection \cite{nafiu2025secret,biringa2025hardcoded}. None of these works addresses the second half of the problem: what a developer-facing assistant may safely transmit when it analyses logs, tracebacks and code. They also stop at detection, whereas developers need a tool that installs in one command, blocks a bad commit, comments on the pull request and runs without a paid model.
+
+Our design follows three principles. DevGuard is offline-first: every engine produces a useful result from deterministic rules, and a language model, when configured, only refines that result. It is privacy-first: text is masked before it is placed in a prompt or a comment, and reports never contain raw secret values. And it is honest about failure: when no model is configured or a call fails, the tool says so and returns the rule-based answer rather than inventing one. A developer installs the package with pip, runs one initialisation command to add a commit hook, optionally stores a GitHub token and a model key through a hidden prompt, and from then on every commit is checked and every failed workflow run can be analysed from the terminal or commented on its pull request.
+
+This paper studies a deterministic, privacy-first design and asks two research questions.
+\begin{itemize}
+\item \textbf{RQ1:} Does combining provider-specific rules, entropy filtering and placeholder allowlisting detect hard-coded secrets more accurately than regex-only matching, entropy-only detection and detect-secrets on a controlled benchmark?
+\item \textbf{RQ2:} Does classifying only the failing CI step, together with secret redaction, improve failure-category accuracy and reduce prompt size without exposing embedded secrets?
+\end{itemize}
+
+We make four contributions, each of which the paper demonstrates.
+\begin{itemize}
+\item An open-source, pip-installable tool, DevGuard, with a command-line interface, git pre-commit hook, GitHub Action template and a GitHub integration that scans pull requests and repositories, analyses failed workflow runs and updates a single comment in place, using API keys the user enters once.
+\item A redaction guard that masks credentials in logs, tracebacks and retrieved code before any outbound call; on 280 synthetic logs it reduces the fraction of embedded secrets reaching the prompt from 100\% to 0\% with no false redactions.
+\item A failing-step extraction rule for CI logs that lifts rule-based category accuracy from 14.3\% to 86.4\%, together with a measured 67.0\% reduction in prompt tokens.
+\item A reproducible benchmark with ablations, including negative findings: the generic-assignment rule reduces F1, and low-entropy human-chosen passwords are missed entirely.
+\end{itemize}
+
+The remainder of the paper is organised as follows: Section~II reviews related work, Section~III gives background and the problem formulation, Section~IV describes the methodology, Section~V the experimental setup, Section~VI the results, Section~VII the discussion and Section~VIII the conclusion.
+
+\section{Related Work}
+\textbf{Secret leakage in repositories.} Early work outlined methods for finding API keys in source code and proposed tool support inside version-control systems \cite{sinha2015}. Meli et al.\ later measured leakage at scale over roughly six months of real-time public commits plus a snapshot of 13\% of open-source repositories, and showed that rate limiting and automatic leak detectors did not stop large-scale exposure \cite{meli2019}. Rahman et al.\ identified over a thousand hard-coded passwords in infrastructure-as-code scripts, one of which persisted for 98 months \cite{rahman2019seven}. These studies establish the problem but do not supply a deployable defence.
+
+\textbf{Detection tools and benchmarks.} Basak et al.\ released SecretBench, a labelled dataset of software secrets drawn from 818 GitHub repositories \cite{basak2023secretbench}, and used it to compare five open-source and four proprietary tools, finding large differences in precision \cite{basak2023compare}. Open-source scanners such as Gitleaks and detect-secrets combine regular expressions, entropy and filters \cite{gitleaks,detectsecrets}, and GitHub offers push protection for supported token types \cite{githubdocs}. Entropy as a randomness measure originates with Shannon \cite{shannon1948}. Our entropy-only and regex-only baselines isolate these two signals. Platform push protection works at push time on the hosting side and covers the token types the platform supports \cite{githubdocs}; a local tool complements it by checking before the commit exists and by governing text that never reaches a push, such as logs pasted into an assistant. Because the benchmarks above are built from public repositories, they measure detection but not the consequences of transmitting text, which is why we add leak-rate and prompt-size measurements.
+
+\textbf{Learning-based triage.} Saha et al.\ combine a broad regular-expression list with a voting classifier to reduce false positives \cite{saha2020}. Two recent papers apply language models to hard-coded credential detection: one studies secret breach detection with large language models \cite{nafiu2025secret}, and another embeds credential-like strings with pre-trained language models and classifies them with a deep network \cite{biringa2025hardcoded}. These approaches improve discrimination but send candidate text to a model or require trained weights, which conflicts with a strict no-exfiltration policy.
+
+\textbf{CI failures and logs.} Hilton et al.\ documented the costs and benefits of CI in open-source projects \cite{hilton2016}, Beller et al.\ analysed why builds fail on Travis CI \cite{beller2017}, and Lou et al.\ catalogued build-issue symptoms and fix patterns from Stack Overflow \cite{lou2020}. Vassallo et al.\ parse build logs to report CI anti-patterns automatically \cite{vassallo2019}. For log parsing, Zhu et al.\ benchmarked thirteen parsers \cite{zhu2019}, while recent work prompts language models to parse logs \cite{le2023,jiang2024}. Retrieval-augmented generation grounds model answers in retrieved text \cite{lewis2020}, and repository-level benchmarks such as SWE-bench show that real-world software tasks remain hard for models \cite{jimenez2024}.
+
+\textbf{Critical comparison.} Work on AI assistants adds a privacy dimension: assistants can lead users to write less secure code \cite{perry2023}, and models can reproduce memorized training text \cite{carlini2021}, so prompts should be treated as disclosures. Across the other themes three patterns emerge. First, measurement studies and benchmarks show that detection quality depends heavily on what counts as a secret and on how many benign, credential-like strings a corpus contains \cite{basak2023compare,basak2023secretbench}; this motivates our hard negatives and a deliberately difficult low-entropy category instead of reporting recall alone. Second, learned and model-based filters trade transparency for accuracy: a voting classifier or an embedding model must be trained, versioned and trusted, whereas a rule with a threshold can be read, tested and overridden by the developer in one line \cite{saha2020,biringa2025hardcoded}. Third, CI research has concentrated on characterising failures after the fact through build-issue taxonomies and anti-pattern detectors \cite{lou2020,vassallo2019}, while model-based log work optimises parsing accuracy and treats the log as safe to transmit \cite{le2023,jiang2024}. We do not claim to outperform these systems on their own tasks. Our experiments address a narrower question: how much can be achieved with local rules alone, and what can be guaranteed about outbound text.
+
+Table~\ref{tab:related} compares the most relevant works. It shows that detection research focuses on accuracy, CI research on diagnosis, and that neither measures what is transmitted to a model.
+
+\begin{table}[t]
+\centering
+\caption{Comparison of key related work.}
+\label{tab:related}
+\scriptsize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}p{0.75cm}p{1.05cm}p{1.25cm}p{1.1cm}p{1.15cm}p{1.45cm}p{1.45cm}@{}}
+\toprule
+Work & Problem & Method & Data / metrics & Key result & Limitation & Relevance to DevGuard \\
+\midrule
+\cite{sinha2015} & Key leaks in repositories & Detection heuristics, tool proposal & GitHub project sample & Feasibility shown & Early, heuristic only & Motivates hooks \\
+\cite{meli2019} & Leakage at scale & Large-scale measurement & Live commits, 13\% snapshot & $>$100k repositories affected & Measures, does not defend & Shows the need \\
+\cite{saha2020} & False positives & Regex plus voting classifier & About 2,000 test items; precision, recall & 84\% precision, 89\% recall (reported) & Needs labels and a trained model & Alternative to allowlist \\
+\cite{basak2023compare} & Tool comparison & Nine tools on SecretBench & 818 repositories; precision, recall & Precision varies widely & Benchmark only & Baseline choice \\
+\cite{nafiu2025secret} & Secret detection & Language models on code & Source code; see paper & See paper & Sends text to a model & Optional triage here \\
+\cite{biringa2025hardcoded} & Hard-coded credentials & Language-model embeddings, deep classifier & Repository data; see paper & See paper & Needs trained weights & Contrast with rules \\
+\cite{vassallo2019} & CI anti-patterns & Build-log analysis (CI-Odor) & 36 Java projects; warnings & 3,823 high-severity warnings & Java, four anti-patterns & Log-driven analysis \\
+\cite{le2023} & Log parsing & ChatGPT prompting & Log-parsing benchmarks; accuracy & Promising with few-shot prompts & Raw logs sent out & Motivates redaction \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Research gap.} To our knowledge, no prior work combines installable secret detection, an explicit outbound-redaction guard and failing-step CI analysis in one developer tool, nor reports ablations that expose where each component helps or hurts. DevGuard targets this gap.
+
+\section{Background and Problem Formulation}
+\textbf{Secret detection.} A detector flags a string that looks like a credential. Two signals dominate: structure (a provider's key format, for example the prefix \texttt{AKIA} for AWS access key identifiers) and randomness. Randomness is measured by Shannon entropy \cite{shannon1948}, which for a string $v$ over alphabet $\Sigma$ is
+\begin{equation}
+H(v) = -\sum_{c \in \Sigma} p_c \log_2 p_c,
+\label{eq:entropy}
+\end{equation}
+where $p_c$ is the relative frequency of character $c$ in $v$. Random base-64 tokens score above 4.2 bits, random hexadecimal strings near 3.8, and ordinary words about 2.5 to 3.2. Entropy cannot separate a random token from a random-looking hash, so detectors combine it with structure and with context such as placeholder words.
+
+\textbf{CI logs.} A GitHub Actions log is a sequence of steps. Each step opens with a \texttt{\#\#[group]Run <command>} line and a failure is reported with a \texttt{\#\#[error]} line. Earlier successful steps echo their commands (for example \texttt{pip install}), so keyword rules applied to the whole log see misleading evidence.
+
+\textbf{Privacy boundary.} A language model call is an outbound transmission. We treat any text placed in a prompt as disclosed.
+
+\textbf{Failure categories.} The shipped classifier distinguishes seven categories: dependency installation, failing tests, lint errors, Docker build, missing secret, timeout, and unknown for failures with no recognisable signature. Each has a small set of keyword rules, and the rules are evaluated in a fixed priority order.
+
+Table~\ref{tab:notation} lists the notation used below.
+
+\begin{table}[t]
+\centering
+\caption{Notation.}
+\label{tab:notation}
+\small
+\begin{tabular}{@{}cp{5.2in}@{}}
+\toprule
+Symbol & Meaning \\
+\midrule
+$\mathcal{R}$, $r$ & Rule set (15 rules) and a rule with pattern $\pi_r$ \\
+$v$, $\ell$ & Candidate value extracted by a rule; the source line containing it \\
+$\tau_r$ & Minimum entropy threshold of rule $r$ (0 disables the test) \\
+$\mathcal{A}$ & Placeholder allowlist (12 substrings) \\
+$L$, $L'$ & Raw CI log and the text finally placed in a prompt \\
+$\sigma(L)$ & Failing segment of log $L$ \\
+$\mathcal{C}$, $c$ & Failure categories (7) and a category \\
+$S$ & Set of secrets injected into benchmark logs \\
+$T(\cdot)$ & Approximate token count, characters divided by four \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Problem statement.} \emph{Input:} (i) a text, file tree or unified diff, and (ii) a CI log $L$. \emph{Output:} (i) a set of findings, each with rule, location and masked value, and a verdict real or placeholder; (ii) a category $c \in \mathcal{C}$ for the failure, and a prompt text $L'$ that is safe to send to a model. \emph{Assumptions:} secrets follow formats covered by $\mathcal{R}$ or appear in quoted assignments to credential-like names; logs may follow the GitHub Actions marker convention. \emph{Constraints:} no secret value may appear in any output, report or prompt; the tool must work without network access or an API key. \emph{Out of scope:} live credential verification, git history rewriting, and binary files.
+
+\section{Proposed Methodology}
+Fig.~\ref{fig:arch} shows the architecture. Four entry points (command line, git hook, GitHub Action, web dashboard) call three offline engines: the secret scanner, the CI analyzer and the error explainer. All text bound for a model or a GitHub comment passes through the redaction guard. The optional model gateway and the GitHub client are the only components that use the network, and API keys are read from a per-user configuration file.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{fig01_architecture.pdf}
+\caption{DevGuard architecture. Engines are deterministic and offline; the redaction guard sits between them and every outbound service.}
+\label{fig:arch}
+\end{figure}
+
+\textbf{Secret scanner.} The scanner (Algorithm~\ref{alg:scan}) applies 15 compiled regular expressions per line: AWS access key identifier and secret, GitHub tokens, Anthropic, OpenAI, Google, Stripe, Slack and SendGrid keys, npm tokens, Slack webhooks, JSON web tokens, database URLs with passwords, private-key headers and a generic quoted assignment to names such as \texttt{password} or \texttt{token}. Specific rules are tried before the generic rule, and overlapping matches are resolved in favour of the earlier rule, which prevents duplicate findings. A match becomes a finding only if
+\begin{equation}
+\text{accept}(r,v,\ell)=\mathbb{1}\big[H(v)\ge \tau_r\big]\cdot\mathbb{1}\big[\text{ignore}\notin \ell\big],
+\label{eq:accept}
+\end{equation}
+and it is labelled a placeholder when $v$ contains a substring of $\mathcal{A}$ (such as \texttt{your\_api\_key} or \texttt{changeme}). Thresholds $\tau_r$ range from 2.8 to 4.2 bits according to the alphabet of each format. The reason for combining the three signals is that each alone fails differently: patterns alone flag documentation placeholders, entropy alone flags hashes, and an allowlist alone cannot detect anything.
+
+\begin{algorithm}[t]
+\caption{Scanning a text with the redaction guard}
+\label{alg:scan}
+\KwIn{Text $X$, rule set $\mathcal{R}$, thresholds $\tau_r$, allowlist $\mathcal{A}$, baseline $B$}
+\KwOut{Findings $F$ (masked values only)}
+$F \leftarrow \emptyset$\;
+\ForEach{line $\ell_i$ of $X$ \textbf{unless} it contains the ignore marker}{
+  $\text{spans} \leftarrow \emptyset$\;
+  \ForEach{rule $r \in \mathcal{R}$ in priority order}{
+    \ForEach{match $m$ of $\pi_r$ in $\ell_i$}{
+      $v \leftarrow$ capture group of $m$\;
+      \lIf{$m$ overlaps a span in spans}{\textbf{continue}}
+      \lIf{$\tau_r>0$ \textbf{and} $H(v)<\tau_r$}{\textbf{continue}}
+      add span of $m$ to spans; $u \leftarrow \text{mask}(v)$\;
+      $\text{verdict} \leftarrow$ placeholder if $v$ contains a substring of $\mathcal{A}$, else real\;
+      $F \leftarrow F \cup \{(r, i, u, \text{verdict})\}$\;
+    }
+  }
+}
+remove from $F$ every finding whose fingerprint is in $B$\;
+\Return{$F$}\;
+\end{algorithm}
+
+\textbf{Masking and redaction.} Values longer than eight characters are shown as the first four characters, four asterisks and the last four characters; shorter values keep at most their first and last character. The redaction guard applies every rule to free text and replaces each match with its masked form. Unlike the scanner, it leaves placeholders untouched but otherwise redacts eagerly, because over-redaction costs little while a missed credential is a disclosure. It is applied to CI logs, tracebacks, source excerpts and code chunks retrieved for question answering.
+
+\textbf{Diff, ignore and baseline handling.} For staged changes the scanner parses the unified diff, scans only added lines and maps each to its line number in the new file using the hunk header, so that removed or unchanged secrets do not block a commit. Findings can be silenced by an inline marker, a \texttt{.devguardignore} glob file, or a baseline whose entries are truncated SHA-256 fingerprints of rule, file and value; the baseline never stores the secret itself.
+
+\textbf{CI analyzer.} Fig.~\ref{fig:workflow} gives the step-by-step flow. The analyzer removes ANSI escapes and timestamps, extracts the failing segment, classifies it, redacts it, truncates the result to the first 20 and last 130 lines if it exceeds 150 lines, and optionally asks a model for a root cause. Algorithm~\ref{alg:ci} defines the classification. The failing segment $\sigma(L)$ is the text from the group header preceding the last error marker through two lines after it; for logs without markers it is the last 60 lines. The rules are then applied in a fixed priority order: dependency installation, failing tests, lint errors, Docker builds, missing secrets, timeouts, otherwise unknown. Classification deliberately runs before truncation because truncation can cut the failing step's header, which we observed to mislead the extractor (variant C in Section~VI). The prompt size reduction is
+\begin{equation}
+\rho = 1-\frac{T(L')}{T(L)},
+\label{eq:rho}
+\end{equation}
+and the leak rate over the injected secrets $S$ is
+\begin{equation}
+\Lambda=\frac{1}{|S|}\sum_{s\in S}\mathbb{1}\big[s \in L'\big].
+\label{eq:leak}
+\end{equation}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{fig02_workflow.pdf}
+\caption{Workflow from input to output for (a) secret scanning and (b) CI failure analysis. Shaded orange steps handle potentially sensitive text.}
+\label{fig:workflow}
+\end{figure}
+
+\begin{algorithm}[t]
+\caption{Failing-step CI classification and prompt preparation}
+\label{alg:ci}
+\KwIn{Raw log $L$}
+\KwOut{Category $c$, prompt text $L'$}
+$L_0 \leftarrow$ remove ANSI escapes and timestamps from $L$\;
+\eIf{$L_0$ contains an error marker}{$\sigma \leftarrow$ lines from the nearest preceding group header to the last error marker plus two}{$\sigma \leftarrow$ last 60 lines of $L_0$}
+$c \leftarrow$ first category in priority order whose keywords occur in $\sigma$, else unknown\;
+$L' \leftarrow \text{redact}(L_0)$\;
+\If{$L'$ has more than 150 lines}{$L' \leftarrow$ first 20 lines, truncation notice, last 130 lines}
+\Return{$c, L'$}\;
+\end{algorithm}
+
+\textbf{Error explainer.} For Python tracebacks the explainer extracts the exception type, message and every stack frame, reads five lines of source on each side of the failing line when the file exists locally, and asks an abstract-syntax-tree navigator for the enclosing scope and nearby calls. The traceback and source excerpt are redacted before use. Without a model the explainer returns the parsed facts (exception, file and line) with a generic suggestion instead of free-form text. This engine is described for completeness; it is not evaluated in this paper.
+
+\textbf{Design rationale.} Rules with thresholds were preferred over a trained classifier because they are auditable and need no training data or model files. Entropy thresholds are set per rule because alphabets differ: a 40-character base-64 AWS secret has a much higher entropy floor than a prefixed token. Redaction is applied to all outbound text, not only to scanner findings, so a gap in one engine cannot bypass it. Classification precedes truncation and uses the failing segment because the failing step, not the whole log, is the unit of evidence. A synchronous GitHub client was chosen because command-line use is sequential and a plain client is simpler to test with a mocked transport. Finally, keys live in a per-user file with owner-only permissions rather than in the project, so they cannot be committed by accident, while a project \texttt{.env} can still override them in CI.
+
+\textbf{GitHub integration and credentials.} A synchronous client wraps only the needed REST endpoints: token validation, pull-request diffs, latest failed workflow run, run logs, repository archives and comments. The token is sent only in the authorization header and error messages never include it. Comments carry a hidden marker so that repeated runs update one comment rather than adding new ones, and archives are extracted with a path-traversal guard and a 150 MB limit. The commands \texttt{devguard auth github} and \texttt{devguard auth llm} read keys through a hidden prompt, validate them with a test call, and store them in a per-user file with owner-only permissions; precedence is environment, project \texttt{.env}, then user file. Model providers (Gemini, OpenAI, Ollama) are called at temperature zero with a JSON schema, and a failed call raises an error rather than returning invented text, so each engine falls back to its rule-based result. Without a key, DevGuard runs rule-based only.
+
+\textbf{Packaging.} The code is one \texttt{devguard} Python package with a console entry point, so \texttt{pip install} makes the command available; \texttt{devguard init} installs the git hook, an ignore file and optionally the Action workflow.
+
+\section{Experimental Setup}
+\textbf{Environment.} All experiments ran on Windows 11 with an AMD64 processor (12 logical cores), Python 3.12.10, and the \texttt{detect-secrets} 1.5.0 package with default plugins and filters. No language model, network access or API key was used in any measurement, so every result is deterministic given its seed. The code is available at \url{https://github.com/palakbhatt1/devguard} (branch \texttt{feature/installable-cli-github}); the experiment script is \texttt{eval/paper\_experiments.py}, and running it together with \texttt{paper/make\_figures.py} regenerates every number and figure in this paper.
+
+\textbf{Test data.} Real labelled secrets cannot be redistributed safely, so we generate benchmarks from integer seeds. Each of five seeds yields a corpus of 60 files with 35 lines each. A line is a secret (4\% of lines), a hard negative (12\%) or ordinary code (84\%). Secrets cover 14 kinds in several syntaxes (assignments, environment files, YAML, JSON, URLs), including a deliberately difficult kind, human-chosen low-entropy passwords. Hard negatives are credential-like but benign: UUIDs, git hashes, SHA-256 and SHA-512 digests, embedded base-64 images, documentation placeholders, environment lookups and path-like names. Over five seeds this gives 10,500 lines, 413 secrets and 1,251 hard negatives. For RQ2, each seed yields 56 CI logs, eight for each of seven categories; 75\% use GitHub group markers and 25\% are plain, and 25\% contain one injected secret echoed by an environment dump. Logs hold 300 to 2,500 lines of dependency output, test progress and noise. Table~\ref{tab:params} lists every setting, including seeds, rates, thresholds and window sizes. It shows that all random choices derive from fixed seeds and that the only tunable detector parameters are the per-rule entropy thresholds and the window sizes used for CI logs.
+
+\textbf{Baselines.} (1) \emph{Regex only}: DevGuard's 15 patterns without entropy or allowlist. (2) \emph{Entropy only}: any token of 20 or more characters whose entropy exceeds 4.5 (base-64 alphabet) or 3.0 (hexadecimal), the thresholds of early truffleHog. (3) \emph{detect-secrets} \cite{detectsecrets}, run through its Python API on each file. For RQ2 we compare five pipelines, labelled A to E and defined in Section~VI.
+
+\textbf{Metrics.} Detection is scored per line: precision $P=TP/(TP+FP)$, recall $R=TP/(TP+FN)$, $F_1=2PR/(P+R)$ and false-positive rate $FPR=FP/(FP+TN)$, because $P$ and $R$ expose the cost of false alarms and misses and $FPR$ shows the burden on developers. For CI we use category accuracy, the mean prompt size $T(L')$ and reduction $\rho$ (to measure cost), and the leak rate $\Lambda$ (to measure privacy). Wall-clock time measures scalability. We report mean and standard deviation over five seeds (three timing repetitions).
+
+\begin{table}[t]
+\centering
+\caption{Parameters used in all experiments.}
+\label{tab:params}
+\small
+\begin{tabular}{@{}p{2.6in}p{3.6in}@{}}
+\toprule
+Parameter & Value \\
+\midrule
+Random seeds (detection, CI) & 1--5 (corpora), 1001--1005 (logs); 100+ for timing \\
+Files $\times$ lines per corpus & $60 \times 35$ \\
+Secret / hard-negative rate & 4\% / 12\% \\
+CI logs per seed & 56 (8 per category $\times$ 7) \\
+Logs with GitHub markers / with a secret & 75\% / 25\% \\
+Entropy thresholds $\tau_r$ & AWS ID 2.8; AWS secret 4.2; JWT 4.0; Slack, database URL 3.0; private key 0; all others 3.5 \\
+Allowlist size & 12 placeholder substrings \\
+Tail window (unmarked logs) & 60 lines \\
+Truncation & First 20 and last 130 lines when above 150 \\
+Token estimate $T(\cdot)$ & characters / 4 \\
+Entropy-only thresholds & 4.5 (base-64), 3.0 (hex), minimum length 20 \\
+Timing sizes, repetitions & 1k, 5k, 20k, 50k lines; 3 runs each \\
+Language model & None (disabled) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Results and Analysis}
+\subsection{RQ1: Secret detection accuracy}
+Table~\ref{tab:detect} and Fig.~\ref{fig:detect} compare the four detectors. DevGuard attains the best F1 (86.5\%) and the lowest false-positive rate (0.8\%), whereas regex-only matching has the highest recall (97.4\%) but only 43.4\% precision, because it flags every placeholder and many hash-like strings. Entropy-only detection misses 34\% of secrets and has the largest variance (precision $\pm$ 8.6), since its result depends on how many hashes each corpus happens to contain. detect-secrets reaches 81.4\% recall but 38.2\% precision on this benchmark, which includes many hard negatives by design.
+
+\begin{table}[t]
+\centering
+\caption{Secret detection results (\%), mean $\pm$ standard deviation over five seeds. Best values in bold.}
+\label{tab:detect}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+System & Precision & Recall & F1 & FPR \\
+\midrule
+Regex only & 43.4 $\pm$ 3.5 & \textbf{97.4 $\pm$ 2.0} & 60.0 $\pm$ 3.2 & 5.2 $\pm$ 0.6 \\
+Entropy only & 46.3 $\pm$ 8.6 & 65.9 $\pm$ 5.0 & 54.2 $\pm$ 7.2 & 3.2 $\pm$ 0.7 \\
+detect-secrets & 38.2 $\pm$ 2.3 & 81.4 $\pm$ 2.0 & 51.9 $\pm$ 2.0 & 5.4 $\pm$ 0.3 \\
+DevGuard & \textbf{82.6 $\pm$ 3.7} & 90.9 $\pm$ 1.7 & \textbf{86.5 $\pm$ 1.8} & \textbf{0.8 $\pm$ 0.2} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{fig03_secret_detection_comparison.pdf}
+\caption{Precision, recall, F1 and false-positive rate of the four detectors (mean $\pm$ standard deviation over five seeds).}
+\label{fig:detect}
+\end{figure}
+
+Fig.~\ref{fig:detect} shows that DevGuard is the only system with both precision and recall above 80\%. The gain over the baselines comes from combining signals: Table~\ref{tab:ablation} removes one component at a time. Without the entropy filter, precision falls from 82.6\% to 61.5\%; without the allowlist it falls to 68.5\%; and with only the generic rule recall collapses to 16.8\%, showing that provider formats carry most of the recall. Surprisingly, removing the generic rule \emph{raises} F1 to 92.8\% with perfect precision, at the price of recall falling to 86.5\%. The generic rule is the source of DevGuard's remaining false positives (for example path-like values assigned to \texttt{secret}) while contributing the detection of unformatted keys.
+
+\begin{table}[t]
+\centering
+\caption{Ablation of the secret scanner (\%), mean $\pm$ standard deviation over five seeds. Best values in bold.}
+\label{tab:ablation}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Variant & Precision & Recall & F1 & FPR \\
+\midrule
+DevGuard (full) & 82.6 $\pm$ 3.7 & 90.9 $\pm$ 1.7 & 86.5 $\pm$ 1.8 & 0.8 $\pm$ 0.2 \\
+$-$ entropy filter & 61.5 $\pm$ 4.1 & \textbf{97.4 $\pm$ 2.0} & 75.3 $\pm$ 3.0 & 2.5 $\pm$ 0.3 \\
+$-$ placeholder allowlist & 68.5 $\pm$ 5.4 & 90.9 $\pm$ 1.7 & 78.0 $\pm$ 3.4 & 1.7 $\pm$ 0.4 \\
+$-$ provider rules (generic only) & 46.3 $\pm$ 12.0 & 16.8 $\pm$ 5.2 & 24.5 $\pm$ 7.0 & 0.8 $\pm$ 0.2 \\
+$-$ generic rule (provider only) & \textbf{100.0 $\pm$ 0.0} & 86.5 $\pm$ 1.7 & \textbf{92.8 $\pm$ 1.0} & \textbf{0.0 $\pm$ 0.0} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{fig04_scanner_ablation.pdf}
+\caption{Ablation of scanner components: precision, recall and F1 when one component is removed (mean $\pm$ standard deviation over five seeds).}
+\label{fig:ablation}
+\end{figure}
+
+Fig.~\ref{fig:ablation} makes the trade-off visible: every variant that gains recall loses precision, and no single component dominates. Per-kind recall of the full scanner is 100\% for ten of the fourteen secret kinds (the AWS secret and Google keys exceed 96\%), 54.5\% for generic keys, and 0\% for human-chosen passwords such as ``Summer2024!'', whose entropy falls below the 3.5-bit threshold. This is the intended consequence of entropy filtering, but it is a real blind spot.
+
+An error analysis over the five seeds explains the remaining mistakes. All 79 false positives come from one benign template, a path-like value assigned to a variable named \texttt{secret}, which the generic rule accepts because the string is long enough and sufficiently random. Because a single pattern causes every false positive, the precision figure is sensitive to whether such values occur in a given codebase. Of the 38 missed secrets, 21 are human-chosen passwords and 15 are generic keys. Nine of those 15 are JSON-style lines such as \texttt{"token": "..."}, which the generic pattern never matches because a quotation mark separates the key from the colon, and six are hexadecimal strings whose entropy fell below 3.5 bits. The last two misses, one AWS secret and one Google key, most plausibly fell just under their rules' entropy thresholds.
+
+Fig.~\ref{fig:scale} shows scan time against corpus size. DevGuard scans 50,000 lines in $0.20 \pm 0.004$ s, close to the 0.11 s of bare regex matching, while detect-secrets needs $3.68 \pm 0.24$ s, about eighteen times longer. All three grow roughly linearly. The difference is plausible because detect-secrets runs many plugins and filters per line and reads files individually, whereas DevGuard scans in memory; the comparison therefore includes file input and output for detect-secrets only.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\textwidth]{fig05_scan_scalability.pdf}
+\caption{Scan time versus lines scanned on logarithmic axes (mean $\pm$ standard deviation of three runs).}
+\label{fig:scale}
+\end{figure}
+
+\subsection{RQ2: CI failure analysis and privacy}
+Table~\ref{tab:ci} and Fig.~\ref{fig:ci} report category accuracy for five pipelines. Variants A, B and D, which apply keyword rules to the whole log, all score 14.3\%: every synthetic job runs \texttt{pip install}, so each log is labelled dependency installation, whatever actually failed. Restricting the rules to the failing step (variants C and E) lifts accuracy to 80.4\% and 86.4\%. On logs with markers variant E is perfect (100\%), while on plain logs both C and E reach only 45.7\%, because the last 60 lines still contain earlier command echoes. In the first seed, for example, failures of the deployment step were labelled Docker build or failing test because an earlier step's command text sat inside the tail window and matched a keyword.
+
+\begin{table}[t]
+\centering
+\caption{CI category accuracy (\%) by pipeline variant, mean $\pm$ standard deviation over five seeds (56 logs per seed). Best values in bold.}
+\label{tab:ci}
+\small
+\begin{tabular}{@{}p{3.1in}ccc@{}}
+\toprule
+Variant & All logs & With markers & Plain logs \\
+\midrule
+A. Whole raw log, whole-log rules & 14.3 $\pm$ 0.0 & 14.3 $\pm$ 0.0 & 14.3 $\pm$ 0.0 \\
+B. Truncated log, whole-log rules (original) & 14.3 $\pm$ 0.0 & 14.3 $\pm$ 0.0 & 14.3 $\pm$ 0.0 \\
+C. Truncated log, failing-step rules & 80.4 $\pm$ 3.8 & 91.9 $\pm$ 4.6 & 45.7 $\pm$ 6.4 \\
+D. Stripped full log, whole-log rules & 14.3 $\pm$ 0.0 & 14.3 $\pm$ 0.0 & 14.3 $\pm$ 0.0 \\
+E. Stripped full log, failing-step rules (DevGuard) & \textbf{86.4 $\pm$ 1.6} & \textbf{100.0 $\pm$ 0.0} & \textbf{45.7 $\pm$ 6.4} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{fig06_ci_classifier_accuracy.pdf}
+\caption{CI category accuracy of pipeline variants A to E on all logs, logs with GitHub markers and plain logs (mean $\pm$ standard deviation over five seeds).}
+\label{fig:ci}
+\end{figure}
+
+Fig.~\ref{fig:ci} also serves as an ablation. Comparing C with E isolates the order of operations: truncating before extraction cuts some failing-step headers, costing 6.0 points overall and 8.1 points on marked logs. On the 30 short labelled snippets shipped with the repository, the original and the new rules both classify 17 of 30 correctly, so the change does not regress on that small set.
+
+Table~\ref{tab:leak} and Fig.~\ref{fig:tok} cover cost and privacy. A raw log averages 4,302 approximate tokens and the prompt text only 1,420, a reduction of $67.0 \pm 1.1$\%. Sending the raw or merely truncated log exposes every injected secret (leak rate 100\%), because the environment dump sits near the top of the log and survives truncation. After redaction the leak rate is 0\%, redaction recall is 100\%, and none of the logs without an injected secret were altered, so the false-redaction rate is 0\%.
+
+\begin{table}[t]
+\centering
+\caption{Prompt size and secret exposure for CI logs, mean $\pm$ standard deviation over five seeds.}
+\label{tab:leak}
+\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Text sent to the model & Tokens per log & Leak rate $\Lambda$ (\%) \\
+\midrule
+Raw log as-is & 4,301.9 $\pm$ 144.3 & 100.0 $\pm$ 0.0 \\
+Truncated log (original pipeline) & 1,421.2 $\pm$ 9.2 & 100.0 $\pm$ 0.0 \\
+Truncated and redacted (DevGuard) & \textbf{1,419.5 $\pm$ 9.2} & \textbf{0.0 $\pm$ 0.0} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\textwidth]{fig07_token_reduction_vs_log_size.pdf}
+\caption{Share of tokens saved before the model call versus raw log size (each point is one of 280 logs).}
+\label{fig:tok}
+\end{figure}
+
+Fig.~\ref{fig:tok} shows that savings grow with log size, from roughly 35\% to 50\% for short logs (timestamp and escape-code removal alone) to over 80\% for the longest, where head-and-tail truncation dominates. Redaction itself changes the size by only 1.7 tokens per log, so privacy is nearly free in cost terms. Both RQs are answered affirmatively on this benchmark, with the caveats discussed next.
+
+\section{Discussion}
+\textbf{What the results mean.} The detection results say that cheap, local signals go a long way when combined: structure supplies recall, entropy and an allowlist supply precision, and the cost is milliseconds per thousand lines, which is why a pre-commit hook is practical. The CI results say that the dominant error of keyword classifiers is not vocabulary but scope: whole-log rules were wrong on 85.7\% of logs simply because successful steps mention commands. Failing-step extraction fixes this without any model. The privacy result is the most practical: redaction before the prompt removes exposure at negligible cost, which a deployment can enforce regardless of provider.
+
+\textbf{Why some cases fail.} The generic-assignment rule produces the remaining false positives because it matches any quoted value of eight or more characters assigned to a credential-like name; removing it raised F1, so for projects that value precision over catching unformatted keys the rule should be optional. Human-chosen passwords are missed because entropy filtering cannot distinguish them from ordinary words. On plain logs, the tail window cannot separate the failing step from earlier command echoes, giving 45.7\% accuracy; supporting other CI systems' step markers is the direct remedy.
+
+\textbf{Limitations.} The data are synthetic and written by us, the logs follow a Python-centric template in which every job runs \texttt{pip install}, and detection is measured on a 4\% secret prevalence that may differ from real repositories. The language-model path (triage, explanation, root-cause text) was not evaluated because no key was used; we claim nothing about its accuracy. Timing was measured on one machine, and detect-secrets was run through its file-based interface with default settings, so its numbers include file input and output and a configuration tuned for breadth.
+
+\textbf{Threats to validity.} Our allowlist and our placeholder negatives share vocabulary (for example \texttt{your\_api\_key}), which favours DevGuard and probably inflates its precision relative to an independently built benchmark. Secrets injected into logs use the same rules that redact them, so a 100\% redaction recall holds only for covered formats; unknown formats would leak. Implementation errors are possible in our re-implemented ablation variants, which we mitigated by asserting that the full variant matches the shipped scanner on sample files. Results may not hold for non-Python projects, other languages' string syntaxes, or minified code.
+
+\textbf{Ethics.} The benchmark contains only randomly generated strings, never real credentials. DevGuard never writes raw secret values to reports, comments or its baseline file. Its API keys are stored locally with restricted permissions; users should still prefer short-lived, least-privilege tokens.
+
+\section{Conclusion and Future Work}
+\textbf{RQ1:} yes, on this benchmark combining rules, entropy and an allowlist raised F1 to 86.5\% against 51.9\% to 60.0\% for the baselines, with the caveat that dropping the generic rule gave 92.8\%. \textbf{RQ2:} yes, failing-step classification raised accuracy from 14.3\% to 86.4\%, prompts shrank by 67.0\%, and redaction cut the leak rate from 100\% to 0\%.
+
+The evidence supports a modest but practical claim: for local, rule-based analysis the largest gains come from scoping (which lines or which step to examine) and from filtering, and a hard guarantee about outbound text is cheap to provide. It does not show that the optional model layer improves results, and it rests on synthetic data.
+
+Four directions follow. First, evaluate the optional language-model triage and root-cause explanation on real labelled data such as SecretBench \cite{basak2023secretbench} and on real CI logs, comparing against rule-only output with a human-rated metric. Second, add step-marker parsers for other CI systems and an adaptive generic rule, possibly learned as in \cite{saha2020}, to address plain logs and weak passwords. Third, extend redaction with entropy-based detection of unknown formats and measure leakage on formats the rules do not cover. Fourth, fix the JSON-key gap in the generic rule and run a user study in which developers install the tool, to measure whether blocking hooks and pull-request comments change behaviour, which an offline benchmark cannot show.
+
+\section*{AI-Use Declaration}
+Generative AI (Claude, Anthropic) was used in this project to help write and refactor the DevGuard code, the experiment and figure scripts, and a first draft of this manuscript. The authors are responsible for the content: [Group: replace this sentence with a truthful description of what each member reviewed, verified and rewrote]. All references were checked against publisher, arXiv or conference records.
+
+\section*{Contribution Statement}
+Name1 (Roll No.): [describe contribution]. Name2 (Roll No.): [describe contribution]. Name3 (Roll No.): [describe contribution].
+
+\section*{Code Availability}
+Source code, benchmark generator and raw results: \url{https://github.com/palakbhatt1/devguard} (branch \texttt{feature/installable-cli-github}).
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+\end{document}

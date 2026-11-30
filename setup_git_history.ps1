@@ -58,8 +58,8 @@ Create-DatedCommit "added SQLite database models with SQLAlchemy" "2026-09-30T20
 # --- DAY 3: OCT 01, 2026 ---
 Create-DatedCommit "added rule-based CI failure classifier for dependency, docker, test errors" "2026-10-01T11:00:00" @("app/engines/ci/classifier.py", "app/engines/ci/analyzer.py")
 Create-DatedCommit "created github webhook endpoint with HMAC signature verification" "2026-10-01T14:20:00" @("app/api/webhooks.py", "app/config.py")
-Create-DatedCommit "added Jinja2 templates and HTMX for live dashboard UI" "2026-10-01T16:45:00" @("app/web/dashboard.py", "app/web/templates/")
-Create-DatedCommit "styled dark glassmorphism dashboard and added false positive toggle" "2026-10-01T19:30:00" @("app/web/static/", "app/api/dashboard.py")
+Create-DatedCommit "added Jinja2 templates and HTMX for live dashboard UI" "2026-10-01T16:45:00" @("devguard/web/dashboard.py", "devguard/web/templates/")
+Create-DatedCommit "styled dark glassmorphism dashboard and added false positive toggle" "2026-10-01T19:30:00" @("devguard/web/static/", "app/api/dashboard.py")
 Create-DatedCommit "created CLI tool using Typer (devguard scan & devguard explain)" "2026-10-01T22:15:00" @("cli/", "app/api/scan.py", "app/api/explain.py")
 
 # --- DAY 4: OCT 02, 2026 ---

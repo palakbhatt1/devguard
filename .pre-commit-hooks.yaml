@@ -1,0 +1,7 @@
+- id: devguard
+  name: DevGuard secret scan
+  description: Block commits that add hard-coded secrets
+  entry: devguard scan --staged --no-llm
+  language: python
+  pass_filenames: false
+  always_run: true

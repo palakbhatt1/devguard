@@ -11,7 +11,7 @@ services:
       - DATABASE_URL=postgresql://devguard:devguard_pass@db:5432/devguard_db
       - GITHUB_WEBHOOK_SECRET=devguard_local_secret_key_123
       - LLM_PROVIDER=mock
-      - LLM_MODEL=gemini-3.1-flash-lite
+      - LLM_MODEL=gemini-3.5-flash-lite
     depends_on:
       db:
         condition: service_healthy

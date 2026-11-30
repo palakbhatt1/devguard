@@ -1,0 +1,23 @@
+<div style="display:flex;align-items:center;gap:0.6rem;margin-bottom:0.3rem;">
+    <strong style="font-size:0.9rem;">Git history</strong>
+    {% if findings %}<span class="dg-badge dg-badge-warn">{{ findings | length }} secret{{ '' if findings | length == 1 else 's' }}</span>
+    {% else %}<span class="dg-badge dg-badge-ok">clean</span>{% endif %}
+</div>
+{% if findings %}
+<table class="dg-table">
+    <thead><tr><th>Rule</th><th>Location</th><th>Masked</th><th>Introduced</th><th>In HEAD</th></tr></thead>
+    <tbody>
+    {% for h in findings[:100] %}
+        <tr><td>{{ h.finding.rule_name }}</td><td>{{ h.finding.file_path }}:{{ h.finding.line_number }}</td>
+            <td><code>{{ h.finding.masked_value }}</code></td>
+            <td><code>{{ h.commit[:8] }}</code> {{ h.date }}<br><span class="dg-hint">{{ h.author }}</span></td>
+            <td>{% if h.in_head %}<span class="dg-badge dg-badge-warn">yes</span>{% else %}<span class="dg-badge dg-badge-off">history only</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+<p class="dg-hint" style="margin-top:0.8rem;"><strong>Remediation plan</strong></p>
+<pre style="white-space:pre-wrap;font-size:0.78rem;line-height:1.5;">{% for s in plan %}{{ s }}
+{% endfor %}</pre>
+{% else %}
+<p class="dg-hint">No secrets found in any commit.</p>
+{% endif %}

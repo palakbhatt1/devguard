@@ -10,3 +10,7 @@ dist/
 build/
 .env
 
+
+.venv/
+.devguard-baseline.json
+paper/overleaf_upload.zip
