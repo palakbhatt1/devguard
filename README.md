@@ -78,7 +78,7 @@ repos:
 ### GitHub Action
 `devguard init --action` writes `.github/workflows/devguard.yml`, which annotates the PR diff inline, checks
 dependencies (fails on high/critical) and comments on failure. `--source` chooses what the workflow installs
-(default: this repository's `feature/installable-cli-github` branch; use `devguard==X` once on PyPI).
+(default: this repository's `main` branch; use `devguard==X` once on PyPI).
 
 ### Dashboard
 `devguard serve` opens http://127.0.0.1:8000 with tabs for scanning, CI analysis, error explanation, code Q&A,

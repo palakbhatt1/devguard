@@ -83,7 +83,7 @@ def _hook_script() -> str:
 
 
 # Where the generated GitHub Action installs DevGuard from. Override with 'devguard init --action --source ...'.
-DEFAULT_INSTALL_SOURCE = "git+https://github.com/palakbhatt1/devguard@feature/installable-cli-github"
+DEFAULT_INSTALL_SOURCE = "git+https://github.com/palakbhatt1/devguard@main"
 
 ACTION_WORKFLOW = """name: DevGuard
 on:
