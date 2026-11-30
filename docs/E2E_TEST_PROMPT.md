@@ -6,7 +6,7 @@ project, plants fake secrets and failures, and tests every DevGuard feature incl
 You can also follow it by hand as a checklist.
 
 Before you start you need:
-- DevGuard checked out at `C:\Users\Shivin\Desktop\projects\devguard` (branch `feature/installable-cli-github`)
+- DevGuard checked out at `C:\Users\Shivin\Desktop\projects\devguard` (branch `main`)
 - Python 3.11+ and git
 - The GitHub CLI (`gh`), logged in with `gh auth login`, for creating the throwaway test repository
 - A GitHub fine-grained token for that test repository (Contents: Read and write, Pull requests: Read and write,
