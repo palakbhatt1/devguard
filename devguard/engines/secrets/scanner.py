@@ -82,6 +82,13 @@ def matches_ignore(rel_path: str, patterns: Sequence[str]) -> bool:
     return False
 
 
+_STRUCTURED_RULES = {r.name for r in SECRET_RULES if r.structured}
+
+
+def _is_structured(rule_name: str) -> bool:
+    return rule_name in _STRUCTURED_RULES
+
+
 class SecretScanner:
     """Secret scanner: regex rules, Shannon entropy, masking, ignore handling and optional LLM triage."""
 
@@ -241,8 +248,14 @@ class SecretScanner:
                 user_prompt=user_prompt,
                 response_model=SecretTriageResult,
             )
-            finding.is_real_secret = res.is_real_secret
-            finding.reasoning = res.reasoning
+            if not res.is_real_secret and _is_structured(finding.rule_name) and not is_known_placeholder(finding.raw_value):
+                # The model only sees a masked value and nearby comments, which can mislead it
+                # ("# fake key"). A provider-format token is kept as real: rotate rather than guess.
+                finding.is_real_secret = True
+                finding.reasoning = f"Provider-format token kept as real (LLM suggested placeholder: {res.reasoning})"
+            else:
+                finding.is_real_secret = res.is_real_secret
+                finding.reasoning = res.reasoning
         except Exception as e:  # keep the rule-based verdict if the model is unreachable
             finding.reasoning = f"LLM triage unavailable ({type(e).__name__}); rule-based verdict kept"
         return finding

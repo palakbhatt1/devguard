@@ -27,6 +27,13 @@ COMMON_PLACEHOLDERS = [
     "change_me",
     "insert_here",
     "todo_key",
+    "changeme",
+    "your_",
+    "_here",
+    "placeholder",
+    "example",
+    "<",
+    "${",
 ]
 
 
@@ -38,5 +45,5 @@ def is_path_ignored(file_path: str) -> bool:
 
 def is_known_placeholder(secret: str) -> bool:
     """Check if candidate secret is an obvious static decoy placeholder."""
-    secret_lower = secret.lower()
+    secret_lower = secret.lower().replace("-", "_")
     return any(placeholder in secret_lower for placeholder in COMMON_PLACEHOLDERS)
