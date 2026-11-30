@@ -234,6 +234,7 @@ def _emit(findings: list, fmt: str, output: Optional[str], strict: bool, include
         text = {"json": to_json, "sarif": to_sarif, "github": to_github_annotations}[fmt](shown)
         if output:
             pathlib.Path(output).write_text(text + "\n", encoding="utf-8")
+            typer.echo(f"[DevGuard] Wrote {len(shown)} finding(s) as {fmt.upper()} to {output}", err=True)
         else:
             typer.echo(text)
     else:
