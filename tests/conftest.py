@@ -6,9 +6,9 @@ os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 import pytest
 from fastapi.testclient import TestClient
 
-import app.database as app_db
-from app.database import Base, get_db
-from app.main import app
+import devguard.database as app_db
+from devguard.database import Base, get_db
+from devguard.main import app
 
 # Bind in-memory SQLite to database engine
 Base.metadata.create_all(bind=app_db.engine)

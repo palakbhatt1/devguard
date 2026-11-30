@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Settings &amp; API Keys — AI DevGuard{% endblock %}
+{% block content %}
+<div class="dg-page">
+    <div class="dg-page-head">
+        <div>
+            <h1>Settings &amp; API keys</h1>
+            <p>Connect an AI model for natural-language explanations and a GitHub token for pull-request scanning and CI analysis.
+               Both are optional: without them DevGuard keeps working with its offline rules.</p>
+        </div>
+    </div>
+
+    {% if creds.env_overrides %}
+    <div class="dg-notice" style="border-color:#f59e0b66;background:#f59e0b1f;color:#fbbf24;margin:0 0 1.2rem;">
+        Environment variables are set for {{ creds.env_overrides | join(', ') }}. They take precedence over values saved here.
+    </div>
+    {% endif %}
+
+    <div class="dg-grid">
+        <!-- LLM card -->
+        <section class="dg-card">
+            <h3>
+                AI model
+                {% if creds.mode == 'ai' %}<span class="dg-badge dg-badge-ok">enabled</span>
+                {% elif creds.mode == 'mock' %}<span class="dg-badge dg-badge-warn">demo mock</span>
+                {% else %}<span class="dg-badge dg-badge-off">rules only</span>{% endif %}
+            </h3>
+            <p class="dg-sub">Used to triage findings and explain CI failures and tracebacks. Secrets are masked before any text is sent.</p>
+
+            <dl class="dg-kv">
+                <dt>Provider</dt><dd>{{ creds.provider }}</dd>
+                <dt>Model</dt><dd>{{ creds.model }}</dd>
+                <dt>API key</dt><dd>{{ creds.llm_key_masked }}{% if creds.llm_key_source %} <span style="color:var(--text-dim);font-family:var(--font-sans);">({{ creds.llm_key_source }})</span>{% endif %}</dd>
+            </dl>
+
+            <form hx-post="/settings/llm" hx-target="#llm-result" hx-indicator="#llm-spin" autocomplete="off">
+                <div class="dg-row">
+                    <div class="dg-field">
+                        <label for="provider">Provider</label>
+                        <select class="dg-select" id="provider" name="provider"
+                                onchange="document.getElementById('model').placeholder = {gemini:'{{ defaults.gemini }}', openai:'{{ defaults.openai }}', ollama:'{{ defaults.ollama }}'}[this.value]; document.getElementById('key-field').style.display = this.value === 'ollama' ? 'none' : '';">
+                            {% for p in ['gemini', 'openai', 'ollama'] %}
+                            <option value="{{ p }}" {% if creds.provider == p %}selected{% endif %}>{{ p | capitalize }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="dg-field">
+                        <label for="model">Model</label>
+                        <input class="dg-input" id="model" name="model" placeholder="{{ defaults[creds.provider] if creds.provider in defaults else defaults.gemini }}">
+                    </div>
+                </div>
+                <div class="dg-field" id="key-field" {% if creds.provider == 'ollama' %}style="display:none"{% endif %}>
+                    <label for="api_key">API key</label>
+                    <input class="dg-input" id="api_key" name="api_key" type="password" autocomplete="new-password"
+                           placeholder="{{ 'Leave empty to keep the saved key' if creds.has_llm_key else 'Paste your API key' }}">
+                </div>
+                <div class="dg-actions">
+                    <button class="dg-btn dg-btn-primary" name="action" value="save">Save &amp; verify</button>
+                    <button class="dg-btn dg-btn-ghost" name="action" value="test">Test connection</button>
+                    {% if creds.has_llm_key or creds.mode == 'ai' %}
+                    <button class="dg-btn dg-btn-danger" name="action" value="remove">Remove</button>
+                    {% endif %}
+                    <span class="dg-spinner" id="llm-spin"></span>
+                </div>
+            </form>
+            <div id="llm-result"></div>
+            <p class="dg-hint">Gemini keys: Google AI Studio. OpenAI keys: platform.openai.com. Ollama runs locally and needs no key.</p>
+        </section>
+
+        <!-- GitHub card -->
+        <section class="dg-card">
+            <h3>
+                GitHub
+                {% if creds.has_github %}<span class="dg-badge dg-badge-ok">token set</span>
+                {% else %}<span class="dg-badge dg-badge-off">not connected</span>{% endif %}
+            </h3>
+            <p class="dg-sub">Lets DevGuard read pull-request diffs and workflow logs and post a single, self-updating comment.</p>
+
+            <dl class="dg-kv">
+                <dt>Token</dt><dd>{{ creds.github_masked }}{% if creds.github_source %} <span style="color:var(--text-dim);font-family:var(--font-sans);">({{ creds.github_source }})</span>{% endif %}</dd>
+            </dl>
+
+            <form hx-post="/settings/github" hx-target="#gh-result" hx-indicator="#gh-spin" autocomplete="off">
+                <div class="dg-field">
+                    <label for="token">Personal access token</label>
+                    <input class="dg-input" id="token" name="token" type="password" autocomplete="new-password" placeholder="github_pat_... or ghp_...">
+                </div>
+                <div class="dg-actions">
+                    <button class="dg-btn dg-btn-primary" name="action" value="save">Save &amp; verify</button>
+                    {% if creds.has_github %}
+                    <button class="dg-btn dg-btn-danger" name="action" value="remove">Remove</button>
+                    {% endif %}
+                    <span class="dg-spinner" id="gh-spin"></span>
+                </div>
+            </form>
+            <div id="gh-result"></div>
+            <p class="dg-hint">Fine-grained token permissions: Contents (read), Pull requests (read &amp; write), Issues (read &amp; write), Actions (read).
+               A classic token with <code>repo</code> also works.</p>
+        </section>
+    </div>
+
+    <section class="dg-card" style="margin-top:1.25rem;">
+        <h3>Where keys are stored</h3>
+        <p class="dg-sub" style="margin-bottom:0;">
+            Saved to <code>{{ creds.config_path }}</code> with owner-only permissions, never inside your project.
+            Precedence: environment variables &gt; project <code>.env</code> &gt; this file.
+            The same keys are used by the command line (<code>devguard auth status</code>). Keys can only be changed from this computer.
+        </p>
+    </section>
+</div>
+{% endblock %}

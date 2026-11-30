@@ -1,0 +1,26 @@
+{% set colors = {'CRITICAL': 'dg-badge-warn', 'HIGH': 'dg-badge-warn', 'MEDIUM': 'dg-badge-off', 'LOW': 'dg-badge-off'} %}
+<div style="display:flex;align-items:center;gap:0.6rem;margin-bottom:0.3rem;flex-wrap:wrap;">
+    <strong style="font-size:0.9rem;">{{ packages | length }} packages checked</strong>
+    {% if vulns %}<span class="dg-badge dg-badge-warn">{{ vulns | length }} advisories</span>
+    {% elif packages %}<span class="dg-badge dg-badge-ok">no known vulnerabilities</span>{% endif %}
+    {% if blocking %}<span class="dg-badge dg-badge-warn">high/critical present</span>{% endif %}
+</div>
+{% if not packages %}
+<p class="dg-hint">No pinned dependencies found. Supported: requirements*.txt (==), poetry.lock, Pipfile.lock,
+   package-lock.json, yarn.lock, go.mod, Cargo.lock, Gemfile.lock, composer.lock.</p>
+{% elif vulns %}
+<table class="dg-table">
+    <thead><tr><th>Package</th><th>Severity</th><th>Advisory</th><th>Summary</th></tr></thead>
+    <tbody>
+    {% for v in vulns[:100] %}
+        <tr><td>{{ v.package.name }} {{ v.package.version }}</td>
+            <td><span class="dg-badge {{ colors.get(v.severity, 'dg-badge-off') }}">{{ v.severity }}</span></td>
+            <td><a href="{{ v.url }}" target="_blank" rel="noopener" style="color:#7dd3fc;">{{ v.id }}</a></td>
+            <td>{{ v.summary[:110] }}</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+<p class="dg-hint" style="margin-top:0.8rem;"><strong>Upgrade to fix:</strong>
+{% for pkg, ver in upgrades.items() %}<br><code>{{ pkg.name }} {{ pkg.version }} &rarr; {{ ver }}</code> <span class="dg-hint">({{ pkg.source }})</span>{% endfor %}
+</p>
+{% endif %}

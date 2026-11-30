@@ -2,11 +2,11 @@ import asyncio
 import re
 import time
 from typing import Dict, List
-from app.engines.secrets import SecretScanner
-from app.engines.ci import CIFailureAnalyzer, classify_ci_failure_rules, clean_ci_log
-from app.engines.errors import ErrorExplainer
-from app.llm.base import BaseLLMClient
-from app.llm.schemas import CIFailureAnalysisResult, ErrorExplanationResult
+from devguard.engines.secrets import SecretScanner
+from devguard.engines.ci import CIFailureAnalyzer, classify_ci_failure_rules, clean_ci_log
+from devguard.engines.errors import ErrorExplainer
+from devguard.llm.base import BaseLLMClient
+from devguard.llm.schemas import CIFailureAnalysisResult, ErrorExplanationResult
 
 
 async def run_secrets_eval(

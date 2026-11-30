@@ -1,14 +1,14 @@
 import pytest
 import os
-from app.engines.errors.graph import ASTNavigator
-from app.engines.rag.engine import DevGuardRAG, RAGQueryResult
-from app.llm.provider import MockLLMClient
+from devguard.engines.errors.graph import ASTNavigator
+from devguard.engines.rag.engine import DevGuardRAG, RAGQueryResult
+from devguard.llm.provider import MockLLMClient
 
 
 def test_ast_navigator_enclosing_scope():
     nav = ASTNavigator(workspace_root=".")
     # Test on app/engines/secrets/masking.py line 7
-    masking_file = os.path.abspath("app/engines/secrets/masking.py")
+    masking_file = os.path.abspath("devguard/engines/secrets/masking.py")
     if os.path.exists(masking_file):
         enc_func, enc_class = nav.find_enclosing_scope(masking_file, 7)
         assert enc_func == "mask_secret" or enc_func is not None
@@ -16,7 +16,7 @@ def test_ast_navigator_enclosing_scope():
 
 def test_ast_navigator_get_semantic_context():
     nav = ASTNavigator(workspace_root=".")
-    explainer_file = os.path.abspath("app/engines/errors/explainer.py")
+    explainer_file = os.path.abspath("devguard/engines/errors/explainer.py")
     if os.path.exists(explainer_file):
         ctx = nav.get_semantic_context(explainer_file, line_number=20)
         assert ctx.failing_file == explainer_file

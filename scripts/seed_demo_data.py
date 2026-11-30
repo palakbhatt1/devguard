@@ -6,8 +6,8 @@ if hasattr(sys.stdout, "reconfigure"):
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app.database import SessionLocal, init_db
-from app.models.domain import Finding, WorkflowAnalysis, ErrorExplanation
+from devguard.database import SessionLocal, init_db
+from devguard.models.domain import Finding, WorkflowAnalysis, ErrorExplanation
 
 def seed():
     init_db()

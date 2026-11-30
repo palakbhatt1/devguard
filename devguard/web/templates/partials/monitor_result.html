@@ -1,0 +1,19 @@
+{% set t = report.totals %}
+<div style="display:flex;align-items:center;gap:0.6rem;margin:0.8rem 0 0.3rem;flex-wrap:wrap;">
+    <strong style="font-size:0.9rem;">{{ report.owner }}</strong>
+    <span class="dg-badge {{ 'dg-badge-warn' if t.repos_at_risk else 'dg-badge-ok' }}">{{ t.repos_at_risk }} of {{ t.repos }} repos at risk</span>
+    <span class="dg-badge dg-badge-off">{{ t.secrets }} secrets</span>
+    <span class="dg-badge dg-badge-off">{{ t.vulns }} vulns ({{ t.critical_or_high }} critical/high)</span>
+</div>
+{% if slack_status %}<div class="dg-notice">{{ slack_status }}</div>{% endif %}
+<table class="dg-table">
+    <thead><tr><th>Repository</th><th>Risk</th><th>Secrets</th><th>Vulns</th><th>Note</th></tr></thead>
+    <tbody>
+    {% for r in report.repos %}
+        <tr><td><a href="{{ r.url }}" target="_blank" rel="noopener" style="color:#7dd3fc;">{{ r.name }}</a>{% if r.private %} <span class="dg-badge dg-badge-off">private</span>{% endif %}</td>
+            <td><span class="dg-badge {{ 'dg-badge-ok' if r.level == 'clean' else 'dg-badge-warn' }}">{{ r.risk }} {{ r.level }}</span></td>
+            <td>{{ r.secrets | length }}</td><td>{{ r.vulns | length }}</td><td class="dg-hint">{{ r.error }}</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+<p class="dg-hint">Risk = 10 per secret + 5 per critical + 3 per high + 1 per medium advisory. Report saved to ~/.devguard/reports.</p>

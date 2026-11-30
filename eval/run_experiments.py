@@ -11,8 +11,8 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from typing import Dict, List
-from app.config import get_settings
-from app.llm import get_llm_client, MockLLMClient
+from devguard.config import get_settings
+from devguard.llm import get_llm_client, MockLLMClient
 from eval.baselines.runners import run_ci_eval, run_errors_eval, run_secrets_eval
 
 

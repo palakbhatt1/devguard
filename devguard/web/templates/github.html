@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}GitHub Integration — AI DevGuard{% endblock %}
+{% block content %}
+<div class="dg-page">
+    <div class="dg-page-head">
+        <div>
+            <h1>GitHub integration</h1>
+            <p>Scan a repository or the lines a pull request adds, and diagnose failed GitHub Actions runs.
+               Results can be posted as one pull-request comment that updates itself on every run.</p>
+        </div>
+        {% if creds.has_github %}
+        <div style="display:flex;gap:0.5rem;align-items:center;">
+            <button class="dg-btn dg-btn-ghost" hx-post="/github/check" hx-target="#check-result" hx-indicator="#check-spin">Check connection</button>
+            <span class="dg-spinner" id="check-spin"></span>
+        </div>
+        {% endif %}
+    </div>
+    <div id="check-result" style="margin-bottom:0.6rem;"></div>
+
+    {% if not creds.has_github %}
+    <section class="dg-card" style="text-align:center;padding:2.4rem 1.5rem;">
+        <h3 style="justify-content:center;">Connect GitHub to get started</h3>
+        <p class="dg-sub" style="max-width:520px;margin:0.6rem auto 1.3rem;">
+            Add a personal access token on the Settings page (or run <code>devguard auth github</code>). It is stored on this computer only.
+        </p>
+        <a href="/settings" class="dg-btn dg-btn-primary">Add GitHub token</a>
+    </section>
+    {% else %}
+    <div class="dg-grid">
+        <section class="dg-card">
+            <h3>Scan a pull request</h3>
+            <p class="dg-sub">Checks only the lines the PR adds, so old code does not create noise.</p>
+            <form hx-post="/github/scan-pr" hx-target="#pr-result" hx-indicator="#pr-spin">
+                <div class="dg-row">
+                    <div class="dg-field" style="flex:3 1 200px;">
+                        <label>Repository</label>
+                        <input class="dg-input" name="repo" value="{{ detected_repo }}" placeholder="owner/name">
+                    </div>
+                    <div class="dg-field" style="flex:1 1 90px;">
+                        <label>PR #</label>
+                        <input class="dg-input" name="number" type="number" min="1" required placeholder="42">
+                    </div>
+                </div>
+                <div class="dg-actions">
+                    <button class="dg-btn dg-btn-primary">Scan PR</button>
+                    <label class="dg-check"><input type="checkbox" name="comment" value="1"> Post / update PR comment</label>
+                    <span class="dg-spinner" id="pr-spin"></span>
+                </div>
+            </form>
+            <div id="pr-result" class="dg-result"></div>
+        </section>
+
+        <section class="dg-card">
+            <h3>Diagnose a failed workflow run</h3>
+            <p class="dg-sub">Fetches the log, finds the failing step, redacts secrets, and explains the failure.</p>
+            <form hx-post="/github/ci" hx-target="#ci-result" hx-indicator="#ci-spin">
+                <div class="dg-row">
+                    <div class="dg-field" style="flex:3 1 200px;">
+                        <label>Repository</label>
+                        <input class="dg-input" name="repo" value="{{ detected_repo }}" placeholder="owner/name">
+                    </div>
+                    <div class="dg-field" style="flex:1 1 110px;">
+                        <label>Run ID (optional)</label>
+                        <input class="dg-input" name="run_id" placeholder="latest failed">
+                    </div>
+                </div>
+                <div class="dg-row">
+                    <div class="dg-field" style="flex:1 1 150px;">
+                        <label>Comment on PR # (optional)</label>
+                        <input class="dg-input" name="comment_pr" type="number" min="1" placeholder="none">
+                    </div>
+                </div>
+                <div class="dg-actions">
+                    <button class="dg-btn dg-btn-primary">Analyze run</button>
+                    <span class="dg-spinner" id="ci-spin"></span>
+                </div>
+            </form>
+            <div id="ci-result" class="dg-result"></div>
+        </section>
+
+        <section class="dg-card">
+            <h3>Scan a whole repository</h3>
+            <p class="dg-sub">Downloads a snapshot of a branch, tag or commit (up to 150 MB) and scans every file.</p>
+            <form hx-post="/github/scan-repo" hx-target="#repo-result" hx-indicator="#repo-spin">
+                <div class="dg-row">
+                    <div class="dg-field" style="flex:3 1 200px;">
+                        <label>Repository</label>
+                        <input class="dg-input" name="repo" value="{{ detected_repo }}" placeholder="owner/name">
+                    </div>
+                    <div class="dg-field" style="flex:1 1 110px;">
+                        <label>Ref (optional)</label>
+                        <input class="dg-input" name="ref" placeholder="main">
+                    </div>
+                </div>
+                <div class="dg-actions">
+                    <button class="dg-btn dg-btn-primary">Scan repository</button>
+                    <span class="dg-spinner" id="repo-spin"></span>
+                </div>
+            </form>
+            <div id="repo-result" class="dg-result"></div>
+        </section>
+
+        <section class="dg-card">
+            <h3>Automate it</h3>
+            <p class="dg-sub">Run DevGuard on every pull request with the bundled GitHub Action:</p>
+            <p class="dg-hint" style="font-size:0.85rem;">1. In your project run <code>devguard init --action</code><br>
+               2. Commit <code>.github/workflows/devguard.yml</code> and push<br>
+               3. PRs now get inline annotations and a comment when a secret is added.</p>
+            <p class="dg-hint">From the terminal: <code>devguard github scan-pr owner/repo 42 --comment</code>,
+               <code>devguard github ci --comment-pr 42</code>.</p>
+        </section>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

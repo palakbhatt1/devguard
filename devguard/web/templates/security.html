@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Security Center — AI DevGuard{% endblock %}
+{% block content %}
+<div class="dg-page">
+    <div class="dg-page-head">
+        <div>
+            <h1>Security Center</h1>
+            <p>Go beyond the next commit: find secrets already buried in git history, dependencies with known
+               vulnerabilities, and risk across every repository of your GitHub organisation.</p>
+        </div>
+    </div>
+
+    <div class="dg-grid">
+        <section class="dg-card">
+            <h3>Secrets in git history</h3>
+            <p class="dg-sub">Deleting a key in a new commit does not remove it: every clone still has the old commits.
+               This walks all branches, finds the commit that introduced each secret and builds a clean-up plan.</p>
+            <form hx-post="/security/history" hx-target="#history-result" hx-indicator="#history-spin">
+                <div class="dg-row">
+                    <div class="dg-field" style="flex:3 1 220px;">
+                        <label>Repository folder</label>
+                        <input class="dg-input" name="path" value="{{ cwd }}">
+                    </div>
+                    <div class="dg-field" style="flex:1 1 110px;">
+                        <label>Newest commits</label>
+                        <input class="dg-input" name="max_commits" type="number" min="1" placeholder="all">
+                    </div>
+                </div>
+                <div class="dg-actions">
+                    <button class="dg-btn dg-btn-primary">Scan history</button>
+                    <span class="dg-spinner" id="history-spin"></span>
+                </div>
+            </form>
+            <div id="history-result" class="dg-result"></div>
+        </section>
+
+        <section class="dg-card">
+            <h3>Vulnerable dependencies</h3>
+            <p class="dg-sub">Checks lock files and pinned requirements against the free OSV.dev database (PyPI, npm, Go,
+               crates.io, RubyGems, Packagist). Only package names and versions leave this computer.</p>
+            <form hx-post="/security/deps" hx-target="#deps-result" hx-indicator="#deps-spin">
+                <div class="dg-row">
+                    <div class="dg-field" style="flex:1 1 220px;">
+                        <label>Project folder or lock file</label>
+                        <input class="dg-input" name="path" value="{{ cwd }}">
+                    </div>
+                </div>
+                <div class="dg-actions">
+                    <button class="dg-btn dg-btn-primary">Check dependencies</button>
+                    <span class="dg-spinner" id="deps-spin"></span>
+                </div>
+            </form>
+            <div id="deps-result" class="dg-result"></div>
+        </section>
+
+        <section class="dg-card" style="grid-column:1/-1;">
+            <h3>Organisation monitor</h3>
+            <p class="dg-sub">Scans every repository of a GitHub organisation or user for secrets and vulnerable dependencies,
+               ranks them by risk and can alert a Slack channel. Schedule it daily with
+               <code>devguard init --monitor &lt;org&gt;</code>.</p>
+            {% if not has_github %}
+            <div class="dg-notice">Connect GitHub on the <a href="/settings" style="color:#7dd3fc;">Settings page</a> to use the monitor.</div>
+            {% else %}
+            <form hx-post="/security/monitor" hx-target="#monitor-result" hx-indicator="#monitor-spin">
+                <div class="dg-row">
+                    <div class="dg-field" style="flex:3 1 220px;">
+                        <label>Organisation or user</label>
+                        <input class="dg-input" name="owner" required placeholder="my-company">
+                    </div>
+                    <div class="dg-field" style="flex:1 1 110px;">
+                        <label>Max repositories</label>
+                        <input class="dg-input" name="max_repos" type="number" min="1" max="200" value="20">
+                    </div>
+                </div>
+                <div class="dg-actions">
+                    <button class="dg-btn dg-btn-primary">Run monitor</button>
+                    <label class="dg-check"><input type="checkbox" name="deps" value="1" checked> Check dependencies</label>
+                    <label class="dg-check"><input type="checkbox" name="slack" value="1" {% if not has_slack %}disabled{% endif %}> Send Slack alert</label>
+                    <span class="dg-spinner" id="monitor-spin"></span>
+                </div>
+            </form>
+            {% endif %}
+            <div id="monitor-result" class="dg-result">
+                {% if reports %}
+                <p class="dg-hint" style="margin-top:0.8rem;">Last reports</p>
+                <table class="dg-table">
+                    <thead><tr><th>Owner</th><th>When</th><th>Repos</th><th>At risk</th><th>Secrets</th><th>Vulns</th></tr></thead>
+                    <tbody>
+                    {% for r in reports %}
+                        <tr><td>{{ r.owner }}</td><td>{{ r.generated_at }}</td><td>{{ r.totals.repos }}</td>
+                            <td>{{ r.totals.repos_at_risk }}</td><td>{{ r.totals.secrets }}</td><td>{{ r.totals.vulns }}</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+                {% endif %}
+            </div>
+
+            <form hx-post="/security/slack" hx-target="#slack-result" style="margin-top:1rem;">
+                <div class="dg-row">
+                    <div class="dg-field" style="flex:1 1 260px;">
+                        <label>Slack incoming webhook {% if has_slack %}<span class="dg-badge dg-badge-ok">saved {{ slack_masked }}</span>{% endif %}</label>
+                        <input class="dg-input" name="webhook" type="password" autocomplete="off" placeholder="https://hooks.slack.com/services/...">
+                    </div>
+                </div>
+                <div class="dg-actions">
+                    <button class="dg-btn dg-btn-ghost" name="action" value="save">Save &amp; send test</button>
+                    {% if has_slack %}<button class="dg-btn dg-btn-ghost" name="action" value="remove">Remove</button>{% endif %}
+                </div>
+            </form>
+            <div id="slack-result"></div>
+        </section>
+    </div>
+</div>
+{% endblock %}

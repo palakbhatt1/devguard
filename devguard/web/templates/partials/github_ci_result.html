@@ -1,0 +1,12 @@
+<div style="display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap;">
+    <strong style="font-size:0.9rem;">{{ run.get('name', 'Workflow') }} #{{ run.get('id') }}</strong>
+    <span class="dg-badge dg-badge-warn">{{ result.failure_category }}</span>
+    <span class="dg-badge dg-badge-off">{{ (result.confidence * 100) | round | int }}% confidence</span>
+</div>
+{% if run.get('head_branch') %}<p class="dg-hint" style="margin-top:0.3rem;">Branch <code>{{ run.get('head_branch') }}</code>{% if run.get('html_url') %} &middot; <a href="{{ run.get('html_url') }}" target="_blank" rel="noopener" style="color:#7dd3fc;">open on GitHub</a>{% endif %}</p>{% endif %}
+{% if comment_status %}<div class="dg-notice" style="border-color:#22c55e66;background:#22c55e1f;color:#4ade80;">{{ comment_status }}</div>{% endif %}
+<dl class="dg-kv" style="margin-top:0.8rem;grid-template-columns:1fr;">
+    <dt>Root cause</dt><dd style="font-family:var(--font-sans);">{{ result.root_cause }}</dd>
+    <dt>Suggested fix</dt><dd style="font-family:var(--font-sans);">{{ result.suggested_fix }}</dd>
+</dl>
+{% if redactions %}<p class="dg-hint">{{ redactions }} secret value{{ '' if redactions == 1 else 's' }} redacted from the log before analysis.</p>{% endif %}
