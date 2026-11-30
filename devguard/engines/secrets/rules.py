@@ -9,6 +9,8 @@ class SecretRule:
     pattern: re.Pattern
     min_entropy: float = 3.0
     description: str = ""
+    # Provider-specific formats (fixed prefix + length) are trusted over the LLM's opinion.
+    structured: bool = True
 
 
 SECRET_RULES: List[SecretRule] = [
@@ -97,11 +99,21 @@ SECRET_RULES: List[SecretRule] = [
         description="Matched connection string with embedded password",
     ),
     SecretRule(
+        name="Password Assignment",
+        pattern=re.compile(
+            r"(?i)\b(?:password|passwd|pwd|db_pass(?:word)?)\s*[:=]\s*['\"]([^'\"\s]{8,})['\"]"
+        ),
+        min_entropy=2.5,
+        description="Matched hard-coded password assignment",
+        structured=False,
+    ),
+    SecretRule(
         name="Generic Secret Assignment",
         pattern=re.compile(
             r"(?i)\b(?:api_key|secret|password|token|auth_key|access_token)\s*[:=]\s*['\"]([^'\"]{8,})['\"]"
         ),
         min_entropy=3.5,
         description="Matched generic credential string assignment",
+        structured=False,
     ),
 ]

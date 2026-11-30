@@ -228,3 +228,30 @@ def test_github_annotations_use_forward_slashes():
     from devguard.reporting import to_github_annotations
     f = SecretScanner().scan_text(f'k = "{AWS}"\n', file_path="app\\x.py")[0]
     assert "file=app/x.py" in to_github_annotations([f])
+
+
+def test_password_assignment_detected_and_placeholders_ignored():
+    from devguard.engines.secrets.scanner import SecretScanner
+
+    s = SecretScanner()
+    real = s.scan_text('password = "B2NZN!!J#t#$YY"')
+    assert [f.rule_name for f in real] == ["Password Assignment"] and real[0].is_real_secret
+    for decoy in ['password = "your-password-here"', 'api_key = "your-api-key-here"', 'pwd = "changeme123"']:
+        assert not any(f.is_real_secret for f in s.scan_text(decoy))
+
+
+def test_llm_cannot_downgrade_provider_format_token():
+    import asyncio
+    from devguard.engines.secrets.scanner import SecretScanner
+    from devguard.llm.schemas import SecretTriageResult
+
+    class SaysFake:
+        async def generate_structured(self, system_prompt, user_prompt, response_model):
+            return SecretTriageResult(is_real_secret=False, confidence=0.9, reasoning="comment says fake")
+
+    s = SecretScanner(llm_client=SaysFake())
+    text = "# fake secrets\nTOKEN = \"ghp_SAwCAChXsnh2lvzte6wdpAiUzFKjykq9EPuO\"\nsecret = \"Qm9vT2xkZXJLZXlWYWx1ZQ\""
+    out = asyncio.run(s.triage_all(s.scan_text(text)))
+    verdict = {f.rule_name: f.is_real_secret for f in out}
+    assert verdict["GitHub Token"] is True
+    assert verdict["Generic Secret Assignment"] is False
