@@ -17,7 +17,8 @@ API key only if you want AI explanations.
 ## Install
 
 ```bash
-pip install git+https://github.com/palakbhatt1/devguard      # or: pip install devguard  once published
+pip install ai-devguard            # the command is still: devguard
+# latest from GitHub: pip install git+https://github.com/palakbhatt1/devguard@main
 cd your-project
 devguard init            # pre-commit hook + .devguardignore   (add --action for a GitHub Action)
 devguard scan .          # scan the working tree

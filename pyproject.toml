@@ -10,7 +10,7 @@ include = ["devguard*"]
 devguard = ["web/templates/*.html", "web/templates/partials/*.html", "web/static/css/*", "web/static/assets/hero_bg_full.jpg", "web/samples/*"]
 
 [project]
-name = "devguard"
+name = "ai-devguard"
 version = "0.3.0"
 description = "Drop-in secret scanner, error explainer and CI failure analyzer with GitHub integration"
 readme = "README.md"
