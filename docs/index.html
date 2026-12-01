@@ -772,7 +772,7 @@
           <div style="font-size:12.5px;color:var(--text-muted);margin-top:4px;">Run inside your project's virtual environment (Python 3.11+):</div>
 
           <div class="code-box">
-            <code id="cmd-pip">pip install "git+https://github.com/palakbhatt1/devguard@main"</code>
+            <code id="cmd-pip">pip install ai-devguard</code>
             <button class="copy-btn" onclick="copyText('cmd-pip', this)">Copy</button>
           </div>
 
@@ -814,24 +814,24 @@
       <h2 class="section-title">Measured Accuracy &amp; Privacy Guarantees</h2>
       <div class="metrics-grid">
         <div class="metric-card">
-          <div class="metric-val">86.5%</div>
+          <div class="metric-val">89.2%</div>
           <div class="metric-label">Secret Detection F1</div>
-          <div class="metric-sub">Up from 51.9% baseline (detect-secrets)</div>
+          <div class="metric-sub">vs 51.9 for detect-secrets (96.0% recall, 0.8% FP)</div>
         </div>
         <div class="metric-card">
-          <div class="metric-val">14% &rarr; 86%</div>
-          <div class="metric-label">CI Classification Accuracy</div>
-          <div class="metric-sub">Across 6 GitHub Actions failure types</div>
+          <div class="metric-val">14.3% &rarr; 86.4%</div>
+          <div class="metric-label">CI Failure Category</div>
+          <div class="metric-sub">Stripped log + failing step vs whole raw log</div>
         </div>
         <div class="metric-card">
-          <div class="metric-val">67%</div>
-          <div class="metric-label">Fewer Tokens Sent</div>
+          <div class="metric-val">-67%</div>
+          <div class="metric-label">Tokens Sent to LLM</div>
           <div class="metric-sub">ANSI/noise stripping before AI triage</div>
         </div>
         <div class="metric-card">
-          <div class="metric-val">0</div>
-          <div class="metric-label">Raw Secrets Sent to AI</div>
-          <div class="metric-sub">100% masked locally before any API call</div>
+          <div class="metric-val">0%</div>
+          <div class="metric-label">Raw Secrets Sent to LLM</div>
+          <div class="metric-sub">vs 100% unmasked without local masking</div>
         </div>
       </div>
     </section>
